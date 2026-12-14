@@ -25,6 +25,11 @@
 .PARAMETER PackageFolder
     Folder with Reviciency-<version>-Revit<year>.zip files, for installing without internet.
 
+.PARAMETER Version
+    Install exactly this version (e.g. 1.0.1) instead of the newest one, and PIN this user to it:
+    automatic updates are switched off for this user until the script is run again without -Version.
+    Use it to roll back a single PC. (To roll back everyone, use Actions > Rollback in the Reviciency repo.)
+
 .PARAMETER Uninstall
     Removes Reviciency for the current user (manifests and program files; the Data folder is kept unless -RemoveData).
 
@@ -32,6 +37,8 @@
     powershell -ExecutionPolicy Bypass -File .\Install-Reviciency.ps1
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\Install-Reviciency.ps1 -NetworkLocation "\\server\share\02 Shared resources"
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File .\Install-Reviciency.ps1 -Version 1.0.1
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\Install-Reviciency.ps1 -Uninstall
 #>
@@ -42,6 +49,7 @@ param(
     [string]$NetworkLocation,
     [int[]]$RevitYears,
     [string]$PackageFolder,
+    [string]$Version,
     [switch]$Uninstall,
     [switch]$RemoveData
 )
@@ -89,15 +97,14 @@ function Write-Manifest([string]$manifestPath, [string]$assemblyPath) {
     [IO.File]::WriteAllText($manifestPath, $xml, (New-Object Text.UTF8Encoding($false)))
 }
 
-function Set-NetworkLocation([string]$dataFolder, [string]$location) {
+function Set-Settings([string]$dataFolder, [hashtable]$values) {
     $settingsFile = Join-Path $dataFolder 'settings.json'
     New-Item -ItemType Directory -Force -Path $dataFolder | Out-Null
     $settings = [ordered]@{}
     if (Test-Path $settingsFile) {
         (Get-Content $settingsFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $settings[$_.Name] = $_.Value }
     }
-    $settings['NetworkLocation'] = $location
-    $settings['UpdateChannel'] = $Channel
+    foreach ($key in $values.Keys) { $settings[$key] = $values[$key] }
     ($settings | ConvertTo-Json) | Set-Content -Path $settingsFile -Encoding UTF8
 }
 
@@ -131,10 +138,25 @@ if ($Uninstall) {
 
 # ------------------------------------------------------------------ install
 $release = $null
+$Version = if ($Version) { $Version.Trim().TrimStart('v') } else { $null }
 if (-not $PackageFolder) {
-    $url = "https://raw.githubusercontent.com/$ReleasesOwner/$ReleasesRepo/$ReleasesBranch/channels/$Channel.json"
-    Write-Host "Reading the latest '$Channel' release..."
-    $release = Invoke-RestMethod -Uri $url -UseBasicParsing
+    $base = "https://raw.githubusercontent.com/$ReleasesOwner/$ReleasesRepo/$ReleasesBranch"
+    if ($Version) {
+        Write-Host "Reading release $Version..."
+        try {
+            $release = Invoke-RestMethod -Uri "$base/versions/$Version.json" -UseBasicParsing
+        } catch {
+            # releases published before versions/ existed: use the standard download names (no checksum)
+            $packages = [ordered]@{}
+            foreach ($y in $SupportedYears) {
+                $packages["$y"] = [pscustomobject]@{ url = "https://github.com/$ReleasesOwner/$ReleasesRepo/releases/download/v$Version/Reviciency-$Version-Revit$y.zip"; sha256 = $null }
+            }
+            $release = [pscustomobject]@{ version = $Version; packages = [pscustomobject]$packages }
+        }
+    } else {
+        Write-Host "Reading the latest '$Channel' release..."
+        $release = Invoke-RestMethod -Uri "$base/channels/$Channel.json" -UseBasicParsing
+    }
     Write-Step "version $($release.version)"
 }
 
@@ -148,13 +170,13 @@ try {
             $zipFile = Get-ChildItem $PackageFolder -Filter "Reviciency-*-Revit$year.zip" | Sort-Object Name -Descending | Select-Object -First 1
             if (-not $zipFile) { Write-Warning "No package for Revit $year in $PackageFolder"; continue }
             $zip = $zipFile.FullName
-            $version = ($zipFile.BaseName -replace '^Reviciency-', '') -replace "-Revit$year$", ''
+            $pkgVersion = ($zipFile.BaseName -replace '^Reviciency-', '') -replace "-Revit$year$", ''
             $expectedHash = $null
         } else {
             $package = $release.packages."$year"
             if (-not $package) { Write-Warning "This release has no package for Revit $year."; continue }
-            $version = $release.version
-            $zip = Join-Path $temp "Reviciency-$version-Revit$year.zip"
+            $pkgVersion = $release.version
+            $zip = Join-Path $temp "Reviciency-$pkgVersion-Revit$year.zip"
             Write-Step 'downloading...'
             Invoke-WebRequest -Uri $package.url -OutFile $zip -UseBasicParsing
             $expectedHash = $package.sha256
@@ -167,7 +189,7 @@ try {
 
         $addins = Get-AddinsFolder $year
         $root = Join-Path $addins 'Reviciency'
-        $target = Join-Path $root $version
+        $target = Join-Path $root $pkgVersion
         if (Test-Path $target) { Remove-Item $target -Recurse -Force }
         New-Item -ItemType Directory -Force -Path $target | Out-Null
         Expand-Archive -Path $zip -DestinationPath $target -Force
@@ -176,14 +198,15 @@ try {
         $assembly = Join-Path $target 'Reviciency.dll'
         if (-not (Test-Path $assembly)) { throw "The package for Revit $year does not contain Reviciency.dll" }
         Write-Manifest (Join-Path $addins 'Reviciency.addin') $assembly
-        Write-Step "installed $version"
+        Write-Step "installed $pkgVersion"
 
         $dataFolder = Join-Path $root 'Data'
-        if ($NetworkLocation -or $Channel -ne 'stable') {
-            $location = if ($NetworkLocation) { $NetworkLocation } else { 'Z:\WubbenChan\!AUTOMATISERING\02 Shared resources' }
-            Set-NetworkLocation $dataFolder $location
-            Write-Step "network location: $location, channel: $Channel"
-        }
+        $settings = @{ UpdateChannel = $Channel; CheckForUpdates = (-not $Version) }
+        if ($NetworkLocation) { $settings['NetworkLocation'] = $NetworkLocation }
+        Set-Settings $dataFolder $settings
+        if ($NetworkLocation) { Write-Step "network location: $NetworkLocation" }
+        if ($Version) { Write-Step "pinned to $($Version): automatic updates are OFF for this user (run again without -Version to resume)" }
+        else { Write-Step "channel: $Channel, automatic updates on" }
 
         # remove older version folders (not in use: Revit loads the folder the manifest points to)
         Get-ChildItem $root -Directory | Where-Object { $_.Name -ne 'Data' -and $_.FullName -ne $target } |
