@@ -58,11 +58,11 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-# ---- must match GitHubReleasesSource in src/ReviciencyExtApp/Updates/UpdateService.cs ----
+# ---- must match GitHubReleasesSource in src/Reviciency.Shell/Updates/UpdateService.cs ----
 $ReleasesOwner = 'wubbenchan'
 $ReleasesRepo  = 'Reviciency-Releases'
 $ReleasesBranch = 'main'
-# ---- must match Globals.AddInId in src/ReviciencyExtApp/Globals.cs ----
+# ---- must match Globals.AddInId in src/Reviciency.Shell/Globals.cs ----
 $AddInId = '6f0e2a4b-8c1d-4e57-9b3a-2d5c7e9f1a64'
 $SupportedYears = 2025, 2026, 2027
 
