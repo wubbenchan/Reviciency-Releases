@@ -8,8 +8,10 @@
          (or takes the zip files from -PackageFolder, for an offline install),
       2. checks the SHA-256 of each zip,
       3. unpacks it to  %APPDATA%\Autodesk\Revit\Addins\<year>\Reviciency\<version>\
-      4. writes the manifest %APPDATA%\Autodesk\Revit\Addins\<year>\Reviciency.addin
-      5. optionally stores the shared network location in the user's Reviciency settings.
+      4. installs the fixed loader once in  ...\Reviciency\Loader\<n>\Reviciency.dll  and writes the version folder's
+         name to  ...\Reviciency\active.txt  (updates only change active.txt, so Revit doesn't ask "Always Load" again)
+      5. writes the manifest %APPDATA%\Autodesk\Revit\Addins\<year>\Reviciency.addin (pointing at the loader)
+      6. optionally stores the shared network location in the user's Reviciency settings.
     After that, Reviciency keeps itself up to date: Revit downloads new versions in the background.
 
 .PARAMETER Channel
@@ -125,6 +127,7 @@ if ($Uninstall) {
         Write-Host "Revit ${year}:"
         Remove-Item (Join-Path $addins 'Reviciency.addin') -Force -ErrorAction SilentlyContinue
         $root = Join-Path $addins 'Reviciency'
+        Remove-Item (Join-Path $root 'active.txt') -Force -ErrorAction SilentlyContinue
         if (Test-Path $root) {
             Get-ChildItem $root -Directory | Where-Object { $RemoveData -or $_.Name -ne 'Data' } |
                 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
@@ -197,7 +200,23 @@ try {
 
         $assembly = Join-Path $target 'Reviciency.dll'
         if (-not (Test-Path $assembly)) { throw "The package for Revit $year does not contain Reviciency.dll" }
-        Write-Manifest (Join-Path $addins 'Reviciency.addin') $assembly
+        $activeFile = Join-Path $root 'active.txt'
+        if (Test-Path (Join-Path $target 'Reviciency.Shell.dll')) {
+            # 1.2 and newer: Reviciency.dll is the fixed loader. Install it once; an existing (in use) copy is never replaced.
+            $loaderVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($assembly).FileMajorPart
+            if ($loaderVersion -lt 1) { $loaderVersion = 1 }
+            $loader = Join-Path $root "Loader\$loaderVersion\Reviciency.dll"
+            if (-not (Test-Path $loader)) {
+                New-Item -ItemType Directory -Force -Path (Split-Path $loader) | Out-Null
+                Copy-Item $assembly $loader
+            }
+            [IO.File]::WriteAllText($activeFile, $pkgVersion, (New-Object Text.UTF8Encoding($false)))
+            Write-Manifest (Join-Path $addins 'Reviciency.addin') $loader
+        } else {
+            # an older release (e.g. -Version 1.1.1): Revit loads its Reviciency.dll directly
+            Remove-Item $activeFile -Force -ErrorAction SilentlyContinue
+            Write-Manifest (Join-Path $addins 'Reviciency.addin') $assembly
+        }
         Write-Step "installed $pkgVersion"
 
         $dataFolder = Join-Path $root 'Data'
@@ -209,7 +228,7 @@ try {
         else { Write-Step "channel: $Channel, automatic updates on" }
 
         # remove older version folders (not in use: Revit loads the folder the manifest points to)
-        Get-ChildItem $root -Directory | Where-Object { $_.Name -ne 'Data' -and $_.FullName -ne $target } |
+        Get-ChildItem $root -Directory | Where-Object { $_.Name -ne 'Data' -and $_.Name -ne 'Loader' -and $_.FullName -ne $target } |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
