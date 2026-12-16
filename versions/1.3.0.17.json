@@ -1,0 +1,20 @@
+{
+  "version": "1.3.0.17",
+  "coreHash": "34fed567de98fa27",
+  "published": "2026-12-16T09:28:40.7532483Z",
+  "notes": "Built from wubbenchan/Reviciency@d1832993da0a81f69158852bbbf7d6e92894fef7",
+  "packages": {
+    "2025": {
+      "url": "https://github.com/wubbenchan/Reviciency-Releases/releases/download/v1.3.0.17/Reviciency-1.3.0.17-Revit2025.zip",
+      "sha256": "BA44945A7E1B213A63EEFE138F2A8928D064696A205E561F1D9377C746BCAFFC"
+    },
+    "2026": {
+      "url": "https://github.com/wubbenchan/Reviciency-Releases/releases/download/v1.3.0.17/Reviciency-1.3.0.17-Revit2026.zip",
+      "sha256": "08D00DE2BE951798D63683D62D957448B6AE0FB50D83B484BFB5064D6D63CB19"
+    },
+    "2027": {
+      "url": "https://github.com/wubbenchan/Reviciency-Releases/releases/download/v1.3.0.17/Reviciency-1.3.0.17-Revit2027.zip",
+      "sha256": "714821F7F8B7AFE08D4A96B3DA39C13FC3F8C0C9F7245862193739337489D717"
+    }
+  }
+}
